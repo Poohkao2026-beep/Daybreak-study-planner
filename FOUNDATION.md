@@ -287,3 +287,26 @@ UPSTASH_REDIS_REST_TOKEN=...
 <p align="center">
   <img src="https://capsule-render.vercel.app/api?type=waving&color=0:f6a04d,50:b5476b,100:1b1b3a&height=120&section=footer" width="100%" alt="" />
 </p>
+
+
+## Student-flow regression checks
+
+The Foundation edition has a production-build Playwright suite covering mobile,
+tablet and desktop. See [the November 29 audit](docs/student-flow-audit-2026-11-29.md)
+for scope, individual fixes and verification limits.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run build
+npm run typecheck
+npm run test:api
+npx playwright test
+```
+
+The tests use isolated browser storage and synthetic coursework. AI is disabled by
+the test server. The browser domain/storage runner is included in the end-to-end
+suite; it uses its own temporary IndexedDB database. CI installs Chromium and runs
+the same suite. This Foundation source does not implement Firebase sign-in,
+Firestore sync or the hosted English/Thai product; do not treat its local test
+results as certification of those hosted features.

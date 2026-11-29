@@ -6,5 +6,11 @@ node_modules/
 .next/
 out/
 coverage/
+/test-results/
+/playwright-report/
+/blob-report/
 *.log
 .DS_Store
+
+# TypeScript incremental compiler cache
+*.tsbuildinfo

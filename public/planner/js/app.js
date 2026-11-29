@@ -39,6 +39,9 @@ let toastRemaining = 6000;
 let toastStartedAt = 0;
 let toastUndo;
 let timerTick;
+let timerRevision = 0;
+let completingSessionId = null;
+let focusAudioExpanded = false;
 let headerClockTick;
 let activeTaskId;
 let selectedAlternative = "";
@@ -71,8 +74,8 @@ function notifyStorageError(error) {
   showToast("Your change could not be saved.");
 }
 
-function save(mutator) {
-  return update(mutator).catch((error) => {
+function save(mutator, options) {
+  return update(mutator, options).catch((error) => {
     notifyStorageError(error);
     throw error;
   });
@@ -209,12 +212,14 @@ function createQuickAdd() {
   const submit = button("Add task", "quick-add-submit", { className: "button button-primary" });
   submit.type = "submit";
   row.append(title, submit);
-  const tokens = element("div", { className: "token-list", attrs: { "aria-label": "Recognized quick add tokens" } });
-  const error = element("p", { className: "inline-error", attrs: { role: "status" } });
+  const tokens = element("ul", { className: "token-list", attrs: { role: "list", "aria-label": "Recognized quick add tokens" } });
+  const error = element("p", { className: "inline-error", attrs: { id: "quick-add-error", role: "status" } });
+  title.setAttribute("aria-describedby", "quick-add-error");
   error.hidden = true;
   wrapper.append(row, tokens, error);
   wrapper.addEventListener("input", () => {
     quickAddValue = title.value;
+    title.removeAttribute("aria-invalid");
     updateQuickPreview(title, tokens, error);
   });
   wrapper.addEventListener("submit", (event) => {
@@ -268,11 +273,14 @@ function removeQuickToken(inputField, key) {
 }
 
 async function createQuickTask(titleField, error) {
+  // A pending preview must not erase feedback from a submitted empty title.
+  window.clearTimeout(quickDebounce);
   const parsed = parseQuickAdd(titleField.value, activeSubjects());
   if (quickDraftSubjectId && subjectById(quickDraftSubjectId)?.name === parsed.createSubjectName) parsed.subjectId = quickDraftSubjectId;
   if (!parsed.title) {
     error.textContent = "Add a task title before saving.";
     error.hidden = false;
+    titleField.setAttribute("aria-invalid", "true");
     titleField.focus();
     return;
   }
@@ -349,8 +357,8 @@ function renderToday() {
     && Date.now() - Date.parse(task.completedAt) >= COMPLETION_COLLAPSE_MS);
   const allToday = state.tasks.filter((task) => task.dueDate === today && !task.deletedAt);
 
-  const title = screenTitle("YOUR STUDY PLAN", "Your day, at your pace.", "");
-  root.append(title, createQuickAdd());
+  const title = screenTitle("YOUR STUDY PLAN", "One manageable next step.", "");
+  root.append(title);
 
   const candidates = todayCandidates();
   const chosenTask = candidates.find((task) => task.id === selectedAlternative);
@@ -391,7 +399,7 @@ function renderToday() {
         .filter((task) => task.id !== recommendation.task.id)
         .sort((a, b) => Number(Boolean(b.pinnedAt)) - Number(Boolean(a.pinnedAt)) || compareSmartTasks(a, b))
         .slice(0, 5);
-      const options = element("div", { className: "alternative-list", attrs: { "aria-label": "Choose another task" } });
+      const options = element("div", { className: "alternative-list", attrs: { role: "group", "aria-label": "Choose another task" } });
       for (const alternative of alternatives) {
         const choose = button(alternative.title, "choose-alternative", { className: "button" });
         choose.dataset.taskId = alternative.id;
@@ -404,10 +412,10 @@ function renderToday() {
     const noTasks = element("section", { className: "next-up" });
     noTasks.append(element("p", { className: "next-label", text: "NEXT UP" }));
     const noSubject = activeSubjects().length === 0;
-    noTasks.append(element("h3", { text: noSubject ? "Start with one subject." : "Nothing needs your attention today." }));
-    noTasks.append(element("p", { className: "prose", text: noSubject ? "Add a subject and one task to give your study plan a useful starting point." : "You have room to choose what comes next. Nothing is overdue or due today." }));
+    noTasks.append(element("h3", { text: noSubject ? "Start with one task." : "Nothing needs your attention today." }));
+    noTasks.append(element("p", { className: "prose", text: noSubject ? "Capture one assignment. You can add a subject when you need it." : "You have room to choose what comes next. Nothing is overdue or due today." }));
     const actions = element("div", { className: "next-actions" });
-    if (noSubject) actions.append(button("Add subject", "open-subject-create", { className: "button button-primary" }));
+    if (noSubject) actions.append(button("Add subject", "open-subject-create", { className: "button button-quiet" }));
     const suggestion = openTasks().filter((task) => task.dueDate && task.dueDate > today).sort(compareSmartTasks)[0];
     if (!noSubject && suggestion) {
       noTasks.append(element("p", { className: "prose", text: `Bring “${suggestion.title}” forward if you want to make a start.` }));
@@ -415,10 +423,12 @@ function renderToday() {
       pull.dataset.taskId = suggestion.id;
       actions.append(pull);
     }
-    actions.append(button("Add task", "focus-quick-add", { className: noSubject ? "button" : "button button-primary" }));
+    actions.prepend(button("Add task", "focus-quick-add", { className: "button button-primary" }));
     noTasks.append(actions);
     root.append(noTasks);
   }
+
+  root.append(createQuickAdd());
 
   const columns = element("div", { className: "today-grid" });
   const primary = element("div", { className: "primary-column" });
@@ -428,7 +438,7 @@ function renderToday() {
   const todayProgress = element("span", { className: "metadata-text", text: `${allToday.filter((task) => task.status === "done").length} of ${allToday.length} done` });
   todayHeader.append(todayProgress);
   todaySection.append(todayHeader);
-  const progress = element("div", { className: "progress-line", attrs: { "aria-label": "Today's completion progress" } });
+  const progress = element("div", { className: "progress-line", attrs: { role: "group", "aria-label": "Today's completion progress" } });
   const track = element("div", { className: "progress-track" });
   const fill = element("div", { className: "progress-fill" });
   fill.style.width = `${allToday.length ? (allToday.filter((task) => task.status === "done").length / allToday.length) * 100 : 0}%`;
@@ -563,11 +573,11 @@ function renderSubjects() {
     restored?.setSelectionRange(focus, focus);
   });
   root.append(search);
-  const list = element("div", { className: "subject-list", attrs: { "aria-label": "Subjects" } });
+  const list = element("ul", { className: "subject-list", attrs: { role: "list", "aria-label": "Subjects" } });
   const queryText = subjectSearch.trim().toLocaleLowerCase();
   const shown = state.subjects.filter((subject) => subject.name.toLocaleLowerCase().includes(queryText));
   for (const subject of shown) {
-    const row = element("article", { className: "subject-row", attrs: { "data-subject-id": subject.id } });
+    const row = element("li", { className: "subject-row", attrs: { "data-subject-id": subject.id } });
     const info = element("div", { className: "subject-info" });
     const name = element("strong", { text: subject.name });
     name.className = `subject-chip color-${subject.colorKey}`;
@@ -876,7 +886,7 @@ function renderFocus() {
   timerPanel.append(element("p", { className: "next-label", text: "FOCUS SESSION" }));
   timerPanel.append(element("h3", { attrs: { id: "focus-title" }, text: "Ready when you are." }));
   const defaultDuration = state.meta.focusDurationMin || 25;
-  const display = element("div", { className: "timer-display", attrs: { "data-timer-display": "true", "aria-label": `${defaultDuration} minutes remaining` }, text: `${String(defaultDuration).padStart(2, "0")}:00` });
+  const display = element("div", { className: "timer-display", attrs: { "data-timer-display": "true", role: "timer", "aria-live": "off", "aria-label": `${defaultDuration} minutes remaining` }, text: `${String(defaultDuration).padStart(2, "0")}:00` });
   timerPanel.append(display);
   const options = element("div", { className: "timer-options" });
   const duration = input({ type: "number", min: 1, max: 180, step: 1, value: String(state.meta.focusDurationMin || 25) });
@@ -889,13 +899,12 @@ function renderFocus() {
     display.textContent = `${String(minutes).padStart(2, "0")}:00`;
     display.setAttribute("aria-label", `${minutes} minutes remaining`);
   });
-  const presets = element("div", { className: "backup-actions", attrs: { "aria-label": "Focus duration presets" } });
+  const presets = element("div", { className: "backup-actions", attrs: { role: "group", "aria-label": "Focus duration presets" } });
   for (const [label, minutes] of [["15 min", 15], ["25 min", 25], ["45 min", 45], ["60 min", 60]]) {
     const preset = button(label, "timer-preset");
     preset.dataset.minutes = String(minutes);
     presets.append(preset);
   }
-  timerPanel.append(presets);
   options.append(field("Minutes", duration));
   const saveDefault = button("Save as default", "save-focus-duration");
   presets.append(saveDefault);
@@ -906,8 +915,10 @@ function renderFocus() {
   options.append(field("Work on", taskSelect));
   timerPanel.append(options);
   timerPanel.append(element("p", { className: "metadata-text", text: "Choose a preset or enter any duration from 1 to 180 minutes. Your default is saved on this device." }));
-  const audioSection = element("section", { className: "focus-audio", attrs: { "aria-labelledby": "focus-audio-title" } });
-  audioSection.append(element("h4", { attrs: { id: "focus-audio-title" }, text: "Focus sounds" }));
+  const audioSection = element("details", { className: "focus-audio" });
+  audioSection.append(element("summary", { text: "Focus sounds" }));
+  audioSection.open = focusAudioExpanded;
+  audioSection.addEventListener("toggle", () => { focusAudioExpanded = audioSection.open; });
   audioSection.append(element("p", { className: "metadata-text", text: "Optional sounds are generated in your browser. Nothing is streamed or uploaded." }));
   const audioMode = select([
     { value: "ambient", label: "Gentle ambient tones" },
@@ -927,7 +938,7 @@ function renderFocus() {
   volumeField.append(volumeValue);
   audioSection.append(volumeField);
   const audioToggle = button(isFocusAudioPlaying() ? "Stop focus sound" : "Play focus sound", "toggle-focus-audio");
-  audioToggle.classList.add("button-primary");
+
   audioSection.append(audioToggle);
   const musicLink = element("a", {
     className: "music-link",
@@ -940,7 +951,8 @@ function renderFocus() {
   timerPanel.append(audioSection);
   const actions = element("div", { className: "next-actions", attrs: { "data-timer-actions": "true" } });
   actions.append(button("Start focus", "start-timer", { className: "button button-primary" }));
-  timerPanel.append(actions);
+  options.after(actions);
+  actions.after(presets);
   const status = element("p", { className: "prose", attrs: { "data-timer-status": "true", role: "status" }, text: "Choose a duration and a task, or start a quiet focus block." });
   timerPanel.append(status);
   layout.append(timerPanel);
@@ -958,8 +970,9 @@ function renderFocus() {
   layout.append(sessionPanel);
   root.append(layout);
 
+  const revision = ++timerRevision;
   activeSession().then((session) => {
-    if (route !== "focus" || !document.querySelector("[data-timer-display]")) return;
+    if (revision !== timerRevision || route !== "focus" || !document.querySelector("[data-timer-display]")) return;
     if (session) setActiveTimerUi(session);
   }).catch(notifyStorageError);
 }
@@ -975,11 +988,12 @@ function updateTimerDisplay(session) {
   const minutes = Math.floor(left / 60);
   const seconds = left % 60;
   display.textContent = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  display.setAttribute("aria-label", `${minutes} minutes ${seconds} seconds remaining`);
+  display.setAttribute("aria-label", `${minutes} minutes remaining, ${seconds} seconds`);
   document.title = `${display.textContent} · Focus — Daybreak`;
 }
 
 function setActiveTimerUi(session) {
+  timerRevision += 1;
   const heading = document.querySelector("#focus-title");
   const task = state.tasks.find((item) => item.id === session.taskId);
   if (heading) heading.textContent = task?.title || "Focus session";
@@ -1011,6 +1025,8 @@ function setActiveTimerUi(session) {
 async function tickActiveSession(session) {
   const left = remainingMilliseconds(session);
   if (left <= 0) {
+    if (completingSessionId === session.id) return;
+    completingSessionId = session.id;
     window.clearInterval(timerTick);
     stopFocusAudio();
     try {
@@ -1024,6 +1040,8 @@ async function tickActiveSession(session) {
       renderScreen();
     } catch (error) {
       notifyStorageError(error);
+    } finally {
+      completingSessionId = null;
     }
     return;
   }
@@ -1044,7 +1062,7 @@ async function beginFocus(taskId, durationInput) {
     activeTaskId = taskId || "";
     broadcastSessionChange();
     navigate("focus");
-    setTimeout(() => setActiveTimerUi(session), 0);
+    setActiveTimerUi(session);
     if (taskId) {
       try {
         await save((next) => {
@@ -1054,7 +1072,7 @@ async function beginFocus(taskId, durationInput) {
       } catch {}
     }
     await refresh();
-    setTimeout(() => setActiveTimerUi(session), 0);
+    setActiveTimerUi(session);
     announcer.textContent = "Focus session started.";
   } catch (error) {
     showToast(error.message);
@@ -1256,34 +1274,8 @@ function resumeToast() {
 }
 
 async function askConfirmation(title, description, choices) {
-  const form = element("form", { attrs: { method: "dialog" } });
-  const header = element("div", { className: "dialog-header" });
-  header.append(element("div", { children: undefined }));
-  const copy = element("div");
-  copy.append(element("h2", { attrs: { id: "confirm-title" }, text: title }));
-  copy.append(element("p", { className: "prose", text: description }));
-  header.replaceChildren(copy);
-  form.append(header);
-  const actions = element("div", { className: "next-actions" });
-  for (const choice of choices) {
-    const option = button(choice.label, "confirm-choice", { className: choice.primary ? "button button-primary" : "button" });
-    option.dataset.confirm = String(choice.value);
-    actions.append(option);
-  }
-  form.append(actions);
-  confirmDialog.replaceChildren(form);
-  confirmDialog.showModal();
-  return new Promise((resolve) => {
-    form.addEventListener("click", (event) => {
-      const option = event.target.closest("[data-confirm]");
-      if (!option) return;
-      event.preventDefault();
-      const result = option.dataset.confirm;
-      confirmDialog.close();
-      resolve(result === "true");
-    });
-    confirmDialog.addEventListener("cancel", () => resolve(false), { once: true });
-  });
+  const result = await askChoice(title, description, choices.map(choice => ({ ...choice, value: String(choice.value) })));
+  return result === "true";
 }
 
 async function setTaskStatus(taskId, status) {
@@ -1429,7 +1421,7 @@ async function handleSubjectDelete(subjectId) {
       { label: "Keep subject", value: false }, { label: "Delete subject", value: true, primary: true },
     ]);
     if (!accepted) return;
-    await save((next) => { next.subjects = next.subjects.filter((item) => item.id !== subjectId); });
+    await save((next) => { next.subjects = next.subjects.filter((item) => item.id !== subjectId); }, { optimistic: false });
     showToast("Subject deleted.");
     return;
   }
@@ -1442,7 +1434,7 @@ async function handleSubjectDelete(subjectId) {
     await save((next) => {
       next.tasks.forEach((task) => { if (task.subjectId === subjectId) task.subjectId = undefined; });
       next.subjects = next.subjects.filter((item) => item.id !== subjectId);
-    });
+    }, { optimistic: false });
     showToast("Tasks moved to No subject and subject deleted.");
   } else if (answer === "archive") {
     await save((next) => {
@@ -1468,14 +1460,21 @@ async function askChoice(title, description, choices) {
   confirmDialog.replaceChildren(form);
   confirmDialog.showModal();
   return new Promise((resolve) => {
-    form.addEventListener("click", (event) => {
+    const settle = value => {
+      confirmDialog.removeEventListener("cancel", cancel);
+      confirmDialog.close();
+      // Discard descriptions of deleted records, not just their visible dialog.
+      confirmDialog.replaceChildren();
+      resolve(value);
+    };
+    const cancel = event => { event.preventDefault(); settle("cancel"); };
+    form.addEventListener("click", event => {
       const option = event.target.closest("[data-choice]");
       if (!option) return;
       event.preventDefault();
-      confirmDialog.close();
-      resolve(option.dataset.choice);
+      settle(option.dataset.choice);
     });
-    confirmDialog.addEventListener("cancel", () => resolve("cancel"), { once: true });
+    confirmDialog.addEventListener("cancel", cancel, { once: true });
   });
 }
 
@@ -1647,9 +1646,10 @@ function downloadText(text, filename, type = "application/json") {
 async function exportBackup() {
   try {
     const backup = await makeBackup();
-    downloadJson(backup, `daybreak-backup-${dateKey()}.json`);
     await recordBackupTime();
     await refresh();
+    // Finish the storage-driven render before the download lets users act again.
+    downloadJson(backup, `daybreak-backup-${dateKey()}.json`);
     showToast("Backup exported.");
   } catch (error) {
     notifyStorageError(error);
@@ -1845,7 +1845,14 @@ function bindEvents() {
   updateHeaderDateTime();
   headerClockTick = window.setInterval(updateHeaderDateTime, 1000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) updateHeaderDateTime();
+    if (!document.hidden) {
+      updateHeaderDateTime();
+      activeSession().then(session => {
+        if (!session) return;
+        if (route === "focus") setActiveTimerUi(session);
+        return tickActiveSession(session);
+      }).catch(notifyStorageError);
+    }
   });
   quickAddOpen.addEventListener("click", focusQuickAdd);
   document.addEventListener("click", (event) => {

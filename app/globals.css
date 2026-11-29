@@ -115,3 +115,14 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Standalone links and form controls remain easy to reach by touch. */
+.support-shell {min-height:100dvh;}
+.wordmark,.support-nav a,.planner-return {display:inline-flex;align-items:center;min-height:44px;min-width:44px;}
+.consent-row {align-items:center;min-height:48px;}
+.consent-row input {width:44px;height:44px;margin:0;}
+@media(max-width:760px) {
+  .support-header {gap:16px;flex-wrap:wrap;padding-block:12px;}
+  .support-nav {gap:16px;flex-wrap:wrap;}
+  .support-shell {padding-bottom:env(safe-area-inset-bottom,0px);}
+}

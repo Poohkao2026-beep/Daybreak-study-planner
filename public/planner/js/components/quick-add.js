@@ -81,7 +81,9 @@ export function renderTokenChips(container, parsed, onRemove, onCreateSubject) {
     chip.textContent = `${label} ×`;
     chip.setAttribute("aria-label", `Remove ${label} token`);
     chip.addEventListener("click", () => onRemove(key));
-    container.append(chip);
+    const item = document.createElement("li");
+    item.append(chip);
+    container.append(item);
   }
   if (parsed.createSubjectName && onCreateSubject) {
     const create = document.createElement("button");
@@ -89,6 +91,8 @@ export function renderTokenChips(container, parsed, onRemove, onCreateSubject) {
     create.className = "quick-token";
     create.textContent = `Create subject “${parsed.createSubjectName}”`;
     create.addEventListener("click", () => onCreateSubject(parsed.createSubjectName));
-    container.append(create);
+    const item = document.createElement("li");
+    item.append(create);
+    container.append(item);
   }
 }
