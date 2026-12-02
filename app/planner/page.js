@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
-export default function PlannerShortcut() {
-  redirect("/planner/index.html");
+export default async function PlannerShortcut({ searchParams }) {
+  const { lang } = await searchParams;
+  const query = lang === "en" || lang === "th" ? `?lang=${lang}` : "";
+  redirect(`/planner/index.html${query}`);
 }

@@ -1,3 +1,7 @@
+import {
+  createDictationController, dictationCopy, dictationInputSnapshot, dictationLanguages, isComposingEnter,
+  readDictationLanguage, restoreDictationCaret, saveDictationLanguage, speechRecognitionConstructor,
+} from "./dictation.js";
 import { getState, initializeStore, refresh, subscribe, update } from "./store.js";
 import { navigate, onRouteChange, readLocation } from "./router.js";
 import { addDays, dateKey, daysBetween, formatFullDate, formatLocalTime, relativeDate } from "./lib/dates.js";
@@ -47,6 +51,8 @@ let activeTaskId;
 let selectedAlternative = "";
 let quickParsed = null;
 let quickAddValue = "";
+let quickDictation;
+let dictationLocale = readDictationLanguage(window);
 let quickDebounce;
 let taskSaveDebounce;
 let taskSavePending = false;
@@ -110,6 +116,7 @@ function renderScreen({ restoreFocus = true } = {}) {
     if (link.dataset.route === route) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+  quickDictation?.dispose();
   root.replaceChildren();
   if (route === "today") renderToday();
   else if (route === "tasks") renderTaskView();
@@ -214,16 +221,90 @@ function createQuickAdd() {
   row.append(title, submit);
   const tokens = element("ul", { className: "token-list", attrs: { role: "list", "aria-label": "Recognized quick add tokens" } });
   const error = element("p", { className: "inline-error", attrs: { id: "quick-add-error", role: "status" } });
-  title.setAttribute("aria-describedby", "quick-add-error");
   error.hidden = true;
-  wrapper.append(row, tokens, error);
-  wrapper.addEventListener("input", () => {
+  const dictationStatus = element("p", { className: "dictation-status", attrs: { "aria-live": "polite" } });
+  title.setAttribute("aria-describedby", "quick-add-error quick-dictation-status");
+  dictationStatus.id = "quick-dictation-status";
+  const tools = element("div", { className: "dictation-tools", attrs: { role: "group" } });
+  const Recognition = speechRecognitionConstructor(window);
+  const mic = button("", null);
+  let status = Recognition ? "" : "unsupported";
+  const languageButtons = dictationLanguages.map(({ locale, label }) => {
+    const control = button(label, null);
+    control.lang = locale;
+    control.addEventListener("click", () => {
+      dictationLocale = locale;
+      saveDictationLanguage(window, locale);
+      updateDictationControls();
+    });
+    tools.append(control);
+    return { control, locale };
+  });
+  if (Recognition) tools.prepend(mic);
+
+  function updateDictationControls() {
+    const copy = dictationCopy(dictationLocale);
+    const listening = status === "listening";
+    tools.setAttribute("aria-label", copy.language);
+    tools.lang = dictationLocale;
+    mic.textContent = listening ? copy.stop : copy.start;
+    mic.disabled = status === "finishing";
+    for (const { control, locale } of languageButtons) {
+      control.setAttribute("aria-pressed", String(locale === dictationLocale));
+    }
+    dictationStatus.lang = dictationLocale;
+    dictationStatus.textContent = copy[status] ?? "";
+  }
+
+  const controller = createDictationController({
+    Recognition,
+    writeText: (value) => {
+      title.value = value;
+      updateDraft();
+    },
+    restoreFocus: (caret) => restoreDictationCaret(title, caret),
+    onStatus: (next) => {
+      status = next;
+      updateDictationControls();
+    },
+  });
+  quickDictation = controller;
+  mic.addEventListener("pointerdown", (event) => {
+    if (event.button === 0 && document.activeElement === title) event.preventDefault();
+  });
+  mic.addEventListener("click", () => {
+    if (status === "listening") controller.stop();
+    else controller.start(dictationInputSnapshot(title), dictationLocale);
+  });
+  updateDictationControls();
+  const dictationRow = element("div");
+  dictationRow.append(tools, tokens, dictationStatus);
+  wrapper.append(row, dictationRow, error);
+  function updateDraft() {
     quickAddValue = title.value;
     title.removeAttribute("aria-invalid");
     updateQuickPreview(title, tokens, error);
+  }
+
+  function cancelDictation() {
+    controller.dispose();
+    status = Recognition ? "" : "unsupported";
+    updateDictationControls();
+  }
+
+  title.addEventListener("input", () => {
+    cancelDictation();
+    updateDraft();
+  });
+  title.addEventListener("compositionstart", cancelDictation);
+  title.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (!isComposingEnter(event)) wrapper.requestSubmit(submit);
   });
   wrapper.addEventListener("submit", (event) => {
     event.preventDefault();
+    cancelDictation();
     createQuickTask(title, error);
   });
   return wrapper;
@@ -1964,6 +2045,13 @@ function bindEvents() {
       focusQuickAdd();
     }
   });
+  window.addEventListener("pagehide", () => quickDictation?.dispose());
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      dictationLocale = readDictationLanguage(window);
+      renderScreen();
+    }
+  });
   onRouteChange((location) => navigateTo(location));
 }
 
@@ -1972,6 +2060,7 @@ function showRecoveryScreen(error) {
   routeDate.textContent = "";
   routeTime.textContent = "";
   routeTime.parentElement.hidden = true;
+  quickDictation?.dispose();
   root.replaceChildren();
   const panel = element("section", { className: "next-up" });
   panel.append(element("h2", { text: "Daybreak could not safely open your saved data." }));

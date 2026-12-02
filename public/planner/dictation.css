@@ -1,0 +1,30 @@
+.dictation-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+.dictation-tools button {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: .2rem .5rem;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+.dictation-tools button[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.dictation-status {
+  margin: .25rem 0 0;
+  font-size: .8rem;
+}
+.dictation-status:empty {
+  margin: 0;
+}
