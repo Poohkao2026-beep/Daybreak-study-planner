@@ -31,3 +31,9 @@ jobs:
         run: npm run test:api
       - name: Build Next.js app
         run: npm run build
+      - name: Typecheck browser tests
+        run: npm run typecheck
+      - name: Install Chromium for end-to-end verification
+        run: npx playwright install --with-deps chromium
+      - name: Verify mobile, tablet and desktop workflows
+        run: npx playwright test

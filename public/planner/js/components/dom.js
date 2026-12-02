@@ -1,3 +1,5 @@
+let nextFieldId = 0;
+
 export function element(tag, options = {}) {
   const node = document.createElement(tag);
   if (options.className) node.className = options.className;
@@ -22,7 +24,11 @@ export function button(text, action, options = {}) {
 
 export function field(labelText, control, hint = "") {
   const wrapper = element("label", { className: "field" });
-  wrapper.append(element("span", { text: labelText }));
+  if (!control.id) control.id = `daybreak-field-${++nextFieldId}`;
+  wrapper.htmlFor = control.id;
+  const label = element("span", { text: labelText, attrs: { id: `${control.id}-label` } });
+  if (!control.hasAttribute("aria-label") && !control.hasAttribute("aria-labelledby")) control.setAttribute("aria-labelledby", label.id);
+  wrapper.append(label);
   wrapper.append(control);
   if (hint) wrapper.append(element("small", { text: hint }));
   return wrapper;

@@ -1,6 +1,9 @@
+import { fileURLToPath } from "node:url";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  outputFileTracingRoot: fileURLToPath(new URL(".", import.meta.url)),
   async headers() {
     return [{
       source: "/:path*",
@@ -10,7 +13,12 @@ const nextConfig = {
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
       ],
-    }];
+    }, ...["/", "/planner/index.html"].map((source) => ({
+      source,
+      headers: [
+        { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
+      ],
+    }))];
   },
 };
 

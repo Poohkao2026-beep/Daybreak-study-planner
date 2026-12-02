@@ -197,3 +197,41 @@ button { color: inherit; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: var(--motion-reduced) !important; animation-duration: var(--motion-reduced) !important; animation-iteration-count: 1 !important; }
 }
+
+/* Lists preserve their semantics after removing browser marker spacing. */
+.token-list,.subject-list {list-style:none;padding:0;margin:0;}
+.token-list:empty {display:none;}
+html {scroll-padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));}
+.app-shell {min-height:100dvh;}
+:where(h1,h2,h3) {text-wrap:balance;overflow-wrap:break-word;}
+@media(max-width:47.5rem) {
+  .main-content {min-height:100dvh;}
+  .button,.input,select,summary {min-height:48px;}
+  input[type=checkbox] {min-width:44px;min-height:44px;}
+  input[type=range] {min-height:44px;}
+  .next-up .next-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+  .next-up .next-actions>.button-primary {grid-column:1/-1;}
+  #quick-add-open {background:var(--surface);color:var(--text-primary);border-color:var(--border-default);}
+  .quick-add-row {gap:12px;}
+  .quick-add-row>.input {min-width:0;}
+  .sheet {height:auto;max-height:100dvh;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));}
+  .next-up h3 {font-size:clamp(1.3rem,5.6vw,1.7rem);}
+}
+
+/* Text scaling may grow the type, but must not impose a wider page. */
+body {min-width:0;overflow-wrap:break-word;}
+.topbar-copy,.field,.timer-options,.section-heading>* {min-width:0;}
+.button {min-inline-size:44px;max-inline-size:100%;padding-block:.5rem;white-space:normal;}
+.quick-add-row {flex-wrap:wrap;}
+.quick-add-row input {flex:1 1 14rem;}
+.timer-options .field {flex:1 1 8rem;}
+.timer-options .input {max-width:100%;}
+@media(max-width:64rem) {
+  .support-column {grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));}
+}
+@media(max-width:47.5rem) {
+  .nav-link {min-width:0;}
+  .nav-link>span:last-child {overflow-wrap:anywhere;}
+  .topbar {flex-wrap:wrap;padding-block:12px;}
+  #quick-add-open {display:none;}
+}

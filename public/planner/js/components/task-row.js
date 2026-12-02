@@ -4,8 +4,9 @@ import { subjectChip } from "./subject-chip.js";
 
 export function createTaskRow(task, subject, options = {}) {
   const row = element("article", { className: `task-row${task.status === "done" ? " is-done" : ""}`, attrs: { "data-task-id": task.id, draggable: "true" } });
-  const mark = button(task.status === "done" ? "Restore task" : "Mark done", "toggle-task", { className: `task-check${task.status === "done" ? " is-checked" : ""}`, label: task.status === "done" ? `Mark ${task.title} as not done` : `Mark ${task.title} as done` });
+  const mark = button("", "toggle-task", { className: `task-check${task.status === "done" ? " is-checked" : ""}`, label: task.status === "done" ? `Mark ${task.title} as not done` : `Mark ${task.title} as done` });
   mark.setAttribute("aria-pressed", String(task.status === "done"));
+  mark.append(element("span", { text: task.status === "done" ? "✓" : "", attrs: { "aria-hidden": "true" } }));
   const main = element("div", { className: "task-main" });
   const titleLine = element("div", { className: "task-title-line" });
   titleLine.append(element("h3", { text: task.title }));

@@ -118,11 +118,14 @@ function commitMutation(mutator) {
   }));
 }
 
-export async function update(mutator) {
+export async function update(mutator, { optimistic = true } = {}) {
   const previous = copy(snapshot);
-  const optimistic = copy(snapshot);
-  mutator(optimistic);
-  publish(optimistic);
+  // Destructive actions can wait for durable storage before removing their UI.
+  if (optimistic) {
+    const proposed = copy(snapshot);
+    mutator(proposed);
+    publish(proposed);
+  }
   try {
     const committed = await commitMutation(mutator);
     publish(committed);
@@ -130,7 +133,7 @@ export async function update(mutator) {
     await requestPersistentStorage();
     return getState();
   } catch (error) {
-    publish(previous);
+    if (optimistic) publish(previous);
     throw error;
   }
 }
