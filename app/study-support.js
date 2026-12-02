@@ -3,6 +3,8 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useMemo, useRef, useState } from "react";
+import { useDictation } from "./use-dictation.js";
+import { dictationCopy, dictationLanguages, isComposingEnter } from "../public/planner/js/dictation.js";
 
 const starterPrompts = [
   "Help me break a study task into small steps.",
@@ -32,6 +34,8 @@ export default function StudySupport() {
   const [consent, setConsent] = useState(false);
   const [input, setInput] = useState("");
   const inputRef = useRef(null);
+  const dictation = useDictation(inputRef, setInput);
+  const speechCopy = dictationCopy(dictation.locale);
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/chat",
     prepareSendMessagesRequest: ({ messages }) => ({
@@ -45,11 +49,13 @@ export default function StudySupport() {
     event.preventDefault();
     const text = input.trim();
     if (!text || !consent || busy) return;
+    dictation.cancel();
     sendMessage({ text });
     setInput("");
   }
 
   function choosePrompt(prompt) {
+    dictation.cancel();
     setInput(prompt);
     inputRef.current?.focus();
   }
@@ -133,11 +139,16 @@ export default function StudySupport() {
                   id="support-message"
                   ref={inputRef}
                   value={input}
-                  onChange={(event) => setInput(event.target.value)}
+                  aria-describedby="support-dictation-status"
+                  onChange={(event) => {
+                    dictation.cancel();
+                    setInput(event.target.value);
+                  }}
+                  onCompositionStart={dictation.cancel}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
+                      if (!isComposingEnter(event.nativeEvent)) event.currentTarget.form?.requestSubmit();
                     }
                   }}
                   maxLength={2_000}
@@ -145,6 +156,34 @@ export default function StudySupport() {
                   rows={3}
                   disabled={busy}
                 />
+                <div className="dictation-tools" role="group" lang={dictation.locale} aria-label={speechCopy.language}>
+                  {dictation.supported && (
+                    <button
+                      type="button"
+                      disabled={busy || dictation.status === "finishing"}
+                      onPointerDown={(event) => {
+                        if (event.button === 0 && document.activeElement === inputRef.current) event.preventDefault();
+                      }}
+                      onClick={dictation.toggle}
+                    >
+                      {dictation.status === "listening" ? speechCopy.stop : speechCopy.start}
+                    </button>
+                  )}
+                  {dictationLanguages.map(({ locale, label }) => (
+                    <button
+                      key={locale}
+                      type="button"
+                      lang={locale}
+                      aria-pressed={dictation.locale === locale}
+                      onClick={() => dictation.chooseLanguage(locale)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p id="support-dictation-status" className="dictation-status" role="status" lang={dictation.locale}>
+                  {speechCopy[dictation.status]}
+                </p>
                 <div className="compose-footer">
                   <span className="quiet-copy">Enter to send · Shift+Enter for a new line</span>
                   {busy ? (

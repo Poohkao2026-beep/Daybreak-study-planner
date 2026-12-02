@@ -1,4 +1,5 @@
 import "./globals.css";
+import "../public/planner/dictation.css";
 
 export const metadata = {
   title: "Study Support · Daybreak",
