@@ -9,7 +9,7 @@
     "dev": "node ./node_modules/next/dist/bin/next dev",
     "build": "node ./node_modules/next/dist/bin/next build",
     "start": "node ./node_modules/next/dist/bin/next start",
-    "test:api": "node --test tests/serverless/*.test.js",
+    "test:api": "node --test tests/serverless/*.test.js tests/*.test.js",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },
@@ -19,7 +19,7 @@
     "@upstash/ratelimit": "^2.2.0",
     "@upstash/redis": "^1.40.0",
     "ai": "^6.0.0",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "zod": "^4.6.7"
