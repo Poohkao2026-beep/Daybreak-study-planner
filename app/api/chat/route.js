@@ -8,6 +8,9 @@ export const maxDuration = 30;
 
 const MAX_BODY_BYTES = 24 * 1024;
 const GROQ_MODEL = "llama-3.1-8b-instant";
+const OLLAMA_CLOUD_MODEL = "glm-5.3-flash";
+const DEFAULT_LOCAL_OLLAMA_MODEL = "llama3.2:latest";
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1"];
 let limiter;
 const singaporeDateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Singapore",
@@ -27,7 +30,7 @@ Daybreak principles:
 - Break tasks into manageable, concrete steps when useful. You may help plan from information the user provides, but you cannot view or edit their Daybreak planner and must never claim to have scheduled, saved, or changed anything.
 - When the user requests JSON, return valid JSON only, with no surrounding prose or code fences. Otherwise use concise, scannable Markdown and do not begin with meta-chatter such as "Sure, here is your plan" or "As an AI".
 - Interpret relative dates, deadlines, and midnight boundaries in Singapore Time (SGT, UTC+08:00), using the current SGT date and time supplied below. Use YYYY-MM-DD for unambiguous absolute dates.
-- Recognize Daybreak quick-add syntax when explaining or formatting a task: #SubjectName for a subject, today, tomorrow, or YYYY-MM-DD for a date, 30m, 1h, or 45m for an estimate, and !high, !medium, or !low for priority. These are text conventions only; you cannot add the task to the planner.
+- Recognize Daybreak quick-add syntax when explaining or formatting a task: #SubjectName for a subject; today, tomorrow, or a weekday name such as friday for a date; 30m, 1h, or 1h30m for an estimate; and !high or !low for priority (normal is the default). These are text conventions only; you cannot add the task to the planner.
 
 You are an AI, not a therapist, clinician, or emergency service. Do not diagnose, prescribe, or claim professional expertise. For an immediate danger or a stated plan to hurt themselves or someone else, respond with empathy, encourage them to contact local emergency services or a trusted person now, and do not provide harmful instructions. Do not invent hotline numbers or claim you contacted anyone.
 
@@ -61,7 +64,7 @@ function getLocalOllamaUrl() {
   }
   if (
     url.protocol !== "http:"
-    || !["127.0.0.1", "localhost", "::1"].includes(url.hostname)
+    || !LOOPBACK_HOSTS.includes(url.hostname)
     || url.username
     || url.password
     || url.search
@@ -129,6 +132,53 @@ async function readBoundedBody(request) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+// Hosted providers take priority; local Ollama is only for `next dev` on this machine.
+function selectProvider(request) {
+  if (process.env.OLLAMA_API_KEY) {
+    const ollamaCloud = createOpenAICompatible({
+      name: "ollama-cloud",
+      baseURL: "https://ollama.com/v1",
+      apiKey: process.env.OLLAMA_API_KEY,
+    });
+    return {
+      model: ollamaCloud(OLLAMA_CLOUD_MODEL),
+      label: "Ollama Cloud",
+      replyError: "Ollama Cloud couldn’t complete that reply. Check the server configuration and try again.",
+      connectError: "Could not reach Ollama Cloud. Check your server-side OLLAMA_API_KEY and try again.",
+    };
+  }
+  if (process.env.GROQ_API_KEY) {
+    const groq = createOpenAICompatible({
+      name: "groq",
+      baseURL: "https://api.groq.com/openai/v1",
+      apiKey: process.env.GROQ_API_KEY,
+    });
+    return {
+      model: groq(GROQ_MODEL),
+      label: "Groq Cloud",
+      replyError: "Groq Cloud couldn’t complete that reply. Check the server configuration and try again.",
+      connectError: "Could not reach Groq Cloud. Check your server-side GROQ_API_KEY and try again.",
+    };
+  }
+
+  const requestHost = new URL(request.url).hostname;
+  if (process.env.NODE_ENV !== "development" || !LOOPBACK_HOSTS.includes(requestHost)) {
+    return { error: "Local Ollama is available only from the Daybreak app running on this computer. Configure OLLAMA_API_KEY or GROQ_API_KEY for hosted Study Support." };
+  }
+  const baseURL = getLocalOllamaUrl();
+  if (!baseURL) {
+    return { error: "OLLAMA_BASE_URL must point to a local Ollama server, such as http://127.0.0.1:11434/v1." };
+  }
+  const modelName = process.env.OLLAMA_MODEL || DEFAULT_LOCAL_OLLAMA_MODEL;
+  const ollama = createOpenAICompatible({ name: "ollama", baseURL });
+  return {
+    model: ollama(modelName),
+    label: "Ollama running on this computer",
+    replyError: `Local Ollama didn’t reply. Make sure \`ollama serve\` is running and \`${modelName}\` is installed.`,
+    connectError: "Could not reach Ollama. Start Ollama with `ollama serve` and confirm your model is installed with `ollama list`.",
+  };
+}
+
 export async function POST(request) {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return jsonResponse(415, { error: "Send the request as application/json." });
@@ -163,52 +213,19 @@ export async function POST(request) {
     return jsonResponse(503, { error: "Study Support is turned off. Set AI_CHAT_ENABLED=true in the server environment and restart Daybreak." });
   }
 
-  const ollamaApiKey = process.env.OLLAMA_API_KEY;
-  const groqApiKey = process.env.GROQ_API_KEY;
-  let model;
-  let providerDescription;
-  if ((ollamaApiKey || groqApiKey) && process.env.NODE_ENV === "production") {
+  const cloudConfigured = Boolean(process.env.OLLAMA_API_KEY || process.env.GROQ_API_KEY);
+  if (cloudConfigured && process.env.NODE_ENV === "production") {
     const rateLimitError = await checkCloudRateLimit(request);
     if (rateLimitError) return rateLimitError;
   }
-  if (ollamaApiKey) {
-    const ollamaCloud = createOpenAICompatible({
-      name: "ollama-cloud",
-      baseURL: "https://ollama.com/v1",
-      apiKey: ollamaApiKey,
-    });
-    model = ollamaCloud("glm-5.3-flash");
-    providerDescription = "Ollama Cloud";
-  } else if (groqApiKey) {
-    const groq = createOpenAICompatible({
-      name: "groq",
-      baseURL: "https://api.groq.com/openai/v1",
-      apiKey: groqApiKey,
-    });
-    model = groq(GROQ_MODEL);
-    providerDescription = "Groq Cloud";
-  } else {
-    const requestHost = new URL(request.url).hostname;
-    if (
-      process.env.NODE_ENV !== "development"
-      || !["localhost", "127.0.0.1", "::1"].includes(requestHost)
-    ) {
-      return jsonResponse(503, { error: "Local Ollama is available only from the Daybreak app running on this computer. Configure OLLAMA_API_KEY or GROQ_API_KEY for hosted Study Support." });
-    }
-    const baseURL = getLocalOllamaUrl();
-    if (!baseURL) {
-      return jsonResponse(503, { error: "OLLAMA_BASE_URL must point to a local Ollama server, such as http://127.0.0.1:11434/v1." });
-    }
-    const ollama = createOpenAICompatible({ name: "ollama", baseURL });
-    const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "llama3.2:latest";
-    model = ollama(OLLAMA_MODEL);
-    providerDescription = "Ollama running on this computer";
-  }
+
+  const provider = selectProvider(request);
+  if (provider.error) return jsonResponse(503, { error: provider.error });
 
   try {
     const result = streamText({
-      model,
-      system: `${systemPrompt}\n\nAI provider: ${providerDescription}.\nCurrent date and time: ${currentSingaporeDateTime()} (Singapore Time, SGT).`,
+      model: provider.model,
+      system: `${systemPrompt}\n\nAI provider: ${provider.label}.\nCurrent date and time: ${currentSingaporeDateTime()} (Singapore Time, SGT).`,
       messages: validated.messages,
       maxOutputTokens: 700,
       abortSignal: request.signal,
@@ -216,23 +233,12 @@ export async function POST(request) {
     return result.toUIMessageStreamResponse({
       headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
       onError: (error) => {
-        console.error(`${providerDescription} request failed.`, { name: error?.name || "Error" });
-        if (providerDescription === "Ollama Cloud") {
-          return "Ollama Cloud couldn’t complete that reply. Check the server configuration and try again.";
-        }
-        return providerDescription === "Groq Cloud"
-          ? "Groq Cloud couldn’t complete that reply. Check the server configuration and try again."
-          : `Local Ollama didn’t reply. Make sure \`ollama serve\` is running and \`${process.env.OLLAMA_MODEL || "llama3.2:latest"}\` is installed.`;
+        console.error(`${provider.label} request failed.`, { name: error?.name || "Error" });
+        return provider.replyError;
       },
     });
   } catch (error) {
-    console.error(`${providerDescription} request failed.`, { name: error?.name || "Error" });
-    return jsonResponse(502, {
-      error: providerDescription === "Ollama Cloud"
-        ? "Could not reach Ollama Cloud. Check your server-side OLLAMA_API_KEY and try again."
-        : providerDescription === "Groq Cloud"
-          ? "Could not reach Groq Cloud. Check your server-side GROQ_API_KEY and try again."
-          : "Could not reach Ollama. Start Ollama with `ollama serve` and confirm your model is installed with `ollama list`.",
-    });
+    console.error(`${provider.label} request failed.`, { name: error?.name || "Error" });
+    return jsonResponse(502, { error: provider.connectError });
   }
 }

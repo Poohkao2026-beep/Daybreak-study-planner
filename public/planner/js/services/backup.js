@@ -27,15 +27,24 @@ export async function recordBackupTime(now = new Date()) {
   await putMeta("lastBackupAt", now.toISOString());
 }
 
-export function downloadJson(value, filename) {
-  const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
+export function downloadText(text, filename, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
+  link.href = url;
   link.download = filename;
+  // Firefox ignores clicks on links that are not in the document.
+  document.body.append(link);
   link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadJson(value, filename) {
+  downloadText(JSON.stringify(value, null, 2), filename);
+}
+
+// Saves stored data exactly as found. It is often unreadable when this is
+// needed, so it must not be parsed first.
 export function downloadRawData(raw) {
-  downloadJson(JSON.parse(raw), "daybreak-recovery.json");
+  downloadText(raw, "daybreak-recovery.json");
 }

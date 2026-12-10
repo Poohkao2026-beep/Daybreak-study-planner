@@ -10,6 +10,7 @@ import { dailyProductivityTip } from "./lib/productivity.js";
 import { validateBackup, subjectColorKeys } from "./lib/validation.js";
 import { parseQuickAdd, renderTokenChips } from "./components/quick-add.js";
 import { createTaskRow } from "./components/task-row.js";
+import { subjectChip } from "./components/subject-chip.js";
 import { button, element, field, input, screenTitle, select } from "./components/dom.js";
 import { activeSession, broadcastSessionChange, finishSession, pauseSession, remainingMilliseconds, resumeSession, startSession } from "./services/timer.js";
 import { isFocusAudioPlaying, playFocusAudio, setFocusAudioVolume, stopFocusAudio } from "./services/focus-audio.js";
@@ -152,10 +153,6 @@ function navigateTo(location, fromHistory = false) {
     document.querySelector(".more-menu")?.removeAttribute("open");
     root.focus({ preventScroll: true });
   }
-}
-
-function safeDateLabel(value) {
-  return value ? relativeDate(value) : "No date";
 }
 
 function dateGroup(task) {
@@ -315,7 +312,7 @@ function updateQuickPreview(title, tokens, error) {
   quickDebounce = window.setTimeout(() => {
     quickParsed = parseQuickAdd(title.value, activeSubjects());
     if (quickDraftSubjectId && subjectById(quickDraftSubjectId)?.name !== quickParsed.createSubjectName) quickDraftSubjectId = "";
-    const chips = { ...quickParsed, dueDate: quickParsed.dueDate ? safeDateLabel(quickParsed.dueDate) : undefined };
+    const chips = { ...quickParsed, dueDate: quickParsed.dueDate ? relativeDate(quickParsed.dueDate) : undefined };
     renderTokenChips(tokens, chips, (key) => removeQuickToken(title, key), async (name) => {
       try {
         const subject = await createSubjectRecord(name);
@@ -451,8 +448,8 @@ function renderToday() {
     card.append(element("p", { className: "next-label", text: "NEXT UP" }));
     card.append(element("h3", { attrs: { id: "next-up-title" }, text: recommendation.task.title }));
     const metadata = element("div", { className: "next-meta" });
-    metadata.append(createSubjectChipNode(subjectById(recommendation.task.subjectId)));
-    metadata.append(element("span", { text: recommendation.task.dueDate ? safeDateLabel(recommendation.task.dueDate) : "No due date" }));
+    metadata.append(subjectChip(subjectById(recommendation.task.subjectId)));
+    metadata.append(element("span", { text: recommendation.task.dueDate ? relativeDate(recommendation.task.dueDate) : "No due date" }));
     metadata.append(element("span", { text: recommendation.task.estimateMin ? `${recommendation.task.estimateMin} min` : "No estimate" }));
     if (!recommendation.task.estimateMin) {
       const estimate = input({ type: "number", min: 1, max: 600, placeholder: "Minutes", value: "" });
@@ -543,7 +540,7 @@ function renderToday() {
   if (upcoming.length) {
     upcoming.forEach((task) => {
       const row = element("div", { className: "deleted-row" });
-      row.append(element("span", { text: task.title }), element("span", { className: "metadata-text", text: safeDateLabel(task.dueDate) }));
+      row.append(element("span", { text: task.title }), element("span", { className: "metadata-text", text: relativeDate(task.dueDate) }));
       row.append(button("Pull to today", "pull-today", { className: "button button-quiet" }));
       row.lastChild.dataset.taskId = task.id;
       upcomingBlock.append(row);
@@ -554,7 +551,7 @@ function renderToday() {
   const examBlock = element("section", { className: "support-block" });
   examBlock.append(element("h3", { text: "Exams" }));
   const exams = openTasks().filter((task) => task.type === "exam").sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || "")).slice(0, 3);
-  examBlock.append(element("p", { text: exams.length ? exams.map((task) => `${task.title}${task.dueDate ? ` · ${safeDateLabel(task.dueDate)}` : ""}`).join(" | ") : "No open exams." }));
+  examBlock.append(element("p", { text: exams.length ? exams.map((task) => `${task.title}${task.dueDate ? ` · ${relativeDate(task.dueDate)}` : ""}`).join(" | ") : "No open exams." }));
   support.append(examBlock);
   const tip = dailyProductivityTip();
   const tipBlock = element("section", { className: "support-block productivity-tip", attrs: { "aria-labelledby": "productivity-tip-title" } });
@@ -575,11 +572,6 @@ function renderToday() {
     completion.append(element("p", { className: "metadata-text", text: `Tomorrow · ${openTasks().filter((task) => task.dueDate === addDays(today, 1)).length} tasks planned` }));
     root.append(completion);
   }
-}
-
-function createSubjectChipNode(subject) {
-  const chip = element("span", { className: `subject-chip ${subject ? `color-${subject.colorKey}` : "subject-none"}`, text: subject?.name || "No subject" });
-  return chip;
 }
 
 function formatMinutes(minutes) {
@@ -666,7 +658,7 @@ function renderSubjects() {
     if (subject.archivedAt) info.append(element("span", { className: "status-label", text: "Archived" }));
     const tasks = state.tasks.filter((task) => task.subjectId === subject.id && !task.deletedAt && task.status !== "done");
     const nextDue = tasks.map((task) => task.dueDate).filter(Boolean).sort()[0];
-    info.append(element("p", { text: `${tasks.length} open task${tasks.length === 1 ? "" : "s"}${nextDue ? ` · next ${safeDateLabel(nextDue)}` : ""}` }));
+    info.append(element("p", { text: `${tasks.length} open task${tasks.length === 1 ? "" : "s"}${nextDue ? ` · next ${relativeDate(nextDue)}` : ""}` }));
     const actions = element("div", { className: "task-actions" });
     const edit = button("Edit", "edit-subject");
     const archive = button(subject.archivedAt ? "Restore" : "Archive", subject.archivedAt ? "restore-subject" : "archive-subject");
@@ -1715,15 +1707,6 @@ function showCommandPalette() {
   search.focus();
 }
 
-function downloadText(text, filename, type = "application/json") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = element("a", { attrs: { href: url, download: filename } });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 async function exportBackup() {
   try {
     const backup = await makeBackup();
@@ -1918,7 +1901,7 @@ async function handleClick(event) {
     if (undo) await undo();
   } else if (action === "dismiss-toast") hideToast();
   else if (action === "download-recovery") {
-    if (recoveryRaw !== null) downloadText(recoveryRaw, "daybreak-recovery.json");
+    if (recoveryRaw !== null) downloadRawData(recoveryRaw);
   }
 }
 
