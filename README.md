@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/brand/banner.png" alt="Daybreak: a calm study planner that turns deadlines into one next step" width="100%"></p>
+
 # Daybreak Study Planner
 
 [Open the live Planner](https://daybreak-study-planner.vercel.app/planner) · [Study Support](https://daybreak-study-planner.vercel.app/) · [Download the launcher](https://github.com/Poohkao2026-beep/Daybreak-study-planner/releases/tag/preview-0.2.0-1)
